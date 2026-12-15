@@ -108,7 +108,7 @@ def main() -> None:
     if a.pending:
         for m in sorted((ROOT / "out").glob("*/meta.json")):
             meta = json.loads(m.read_text(encoding="utf-8"))
-            if not meta.get("video_id") and not meta.get("mock"):
+            if not meta.get("video_id") and not meta.get("mock") and (m.parent / "video.mp4").exists():
                 folders.append(m.parent)
     if not folders:
         sys.exit("올릴 영상이 없습니다.")

@@ -9,6 +9,12 @@
   python make_short.py --mock          # API 없이 가짜 영상으로 흐름만 시험
   python make_short.py --list-models   # 쓸 수 있는 모델 이름 확인
   python make_short.py --make-characters  # 캐릭터 참조 이미지 생성(최초 1회)
+
+무료(직접 영상 넣기) 방식:
+  python make_short.py --plan --count 2   # 대본 + 영상 사이트에 붙여 넣을 프롬프트만 생성
+     → out/<id>/prompts.txt 를 열어 프롬프트로 영상을 만들고
+       out/<id>/clips/ 에 장면 순서대로(1.mp4, 2.mp4 …) 넣기
+  python make_short.py --assemble         # 영상이 다 들어온 폴더를 자동으로 편집
 """
 from __future__ import annotations
 
@@ -240,6 +246,12 @@ def make_one(cfg: dict, mock: bool) -> Path:
         clips.append(dest)
 
     assemble(clips, [s.get("caption", "") for s in script["scenes"]], folder / "video.mp4")
+    write_meta(folder, script, mock)
+    print(f"  ✔ {folder / 'video.mp4'}")
+    return folder
+
+
+def write_meta(folder: Path, script: dict, mock: bool = False) -> None:
     title = script["title"] + (f" | {script['subtitle']}" if script.get("subtitle") else "")
     meta = {
         "title": title[:100],
@@ -249,8 +261,57 @@ def make_one(cfg: dict, mock: bool) -> Path:
         "mock": mock,
     }
     (folder / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"  ✔ {folder / 'video.mp4'}")
+
+
+# ---------------------------------------------------------------- 무료: 직접 영상 넣기
+VIDEO_EXT = {".mp4", ".mov", ".webm", ".m4v"}
+
+
+def plan_one(cfg: dict) -> Path:
+    """대본과 붙여 넣을 프롬프트만 만든다 (Gemini 무료 등급으로 충분)."""
+    chars, settings = load_characters()
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    folder = OUT / f"{stamp}-{random.randint(100, 999)}"
+    (folder / "clips").mkdir(parents=True)
+    script = write_script(client(), cfg, chars, settings)
+    (folder / "script.json").write_text(json.dumps(script, ensure_ascii=False, indent=2), encoding="utf-8")
+    lines = [
+        f"에피소드: {script['title']}",
+        "",
+        "아래 장면 프롬프트를 영상 사이트에 하나씩 붙여 넣어 만드세요.",
+        f"설정: 세로 9:16, 장면당 {cfg['video']['seconds_per_scene']}초 안팎, 소리 생성이 있으면 켜기",
+        f"완성된 영상은 이 폴더의 clips/ 에 1.mp4, 2.mp4 … 순서로 넣으세요.",
+        "캐릭터 사진(characters/*.png)이 있으면 '이미지로 영상 만들기'에 함께 넣으면 얼굴이 일정해집니다.",
+        "",
+    ]
+    for i, sc in enumerate(script["scenes"], 1):
+        lines += [f"===== 장면 {i}  (자막: {sc.get('caption') or '없음'}) =====",
+                  "Vertical 9:16 video. " + sc["prompt"], ""]
+    (folder / "prompts.txt").write_text("\n".join(lines), encoding="utf-8")
+    print(f"▶ {script['title']}\n  프롬프트: {folder / 'prompts.txt'}")
     return folder
+
+
+def assemble_folder(folder: Path) -> bool:
+    script = json.loads((folder / "script.json").read_text(encoding="utf-8"))
+    need = len(script["scenes"])
+    clips = sorted((p for p in (folder / "clips").iterdir() if p.suffix.lower() in VIDEO_EXT),
+                   key=lambda p: (len(p.stem), p.stem))
+    if len(clips) < need:
+        print(f"  … {folder.name}: 영상 {len(clips)}/{need}개 — 아직 기다리는 중")
+        return False
+    fixed = []
+    for i, clip in enumerate(clips[:need], 1):  # 오디오 없는 영상은 무음 트랙 추가
+        dest = folder / "clips" / f"_norm{i}.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(clip), "-c", "copy", str(dest)], check=True)
+        ensure_audio(dest)
+        fixed.append(dest)
+    assemble(fixed, [s.get("caption", "") for s in script["scenes"]], folder / "video.mp4")
+    for f in fixed:
+        f.unlink()
+    write_meta(folder, script)
+    print(f"  ✔ {folder / 'video.mp4'}")
+    return True
 
 
 def make_characters(cfg: dict) -> None:
@@ -282,8 +343,23 @@ def main() -> None:
     ap.add_argument("--mock", action="store_true")
     ap.add_argument("--list-models", action="store_true")
     ap.add_argument("--make-characters", action="store_true")
+    ap.add_argument("--plan", action="store_true", help="대본·프롬프트만 생성 (무료 방식)")
+    ap.add_argument("--assemble", nargs="*", type=Path, help="clips/ 영상을 편집 (폴더 생략 시 전부)")
     a = ap.parse_args()
     cfg = load_config()
+
+    if a.assemble is not None:
+        folders = a.assemble or [p.parent for p in sorted(OUT.glob("*/prompts.txt"))
+                                 if not (p.parent / "video.mp4").exists()]
+        if not folders:
+            print("편집할 폴더가 없습니다.")
+        for f in folders:
+            assemble_folder(f)
+        return
+    if a.plan:
+        for _ in range(a.count or cfg["channel"]["shorts_per_run"]):
+            plan_one(cfg)
+        return
 
     if a.list_models:
         for m in client().models.list():
