@@ -1,0 +1,5 @@
+out/
+client_secret*.json
+token.json
+.env
+__pycache__/

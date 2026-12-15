@@ -1,0 +1,23 @@
+# 채널 공통 설정
+channel:
+  language: ko            # 제목·설명 언어 (ko, en 등)
+  extra_language: en      # 해외 시청자용 부제 언어 (없으면 비워두기)
+  shorts_per_run: 2       # 한 번 실행할 때 만들 영상 수
+
+models:                   # 모델 이름은 바뀔 수 있습니다: python make_short.py --list-models 로 확인
+  text: gemini-2.5-flash
+  image: gemini-2.5-flash-image
+  video: veo-3.1-fast-generate-preview
+
+video:
+  scenes: 2               # 장면 수 (장면당 8초 → 2장면 = 약 16초)
+  seconds_per_scene: 8
+  aspect_ratio: "9:16"
+  resolution: 720p
+  generate_audio: true    # 노래·효과음까지 Veo가 생성
+
+upload:
+  privacy: private        # 검토 전에는 항상 비공개로 올림
+  category_id: "23"       # 23 = 코미디
+  made_for_kids: false
+  synthetic_media: true   # 유튜브 'AI 생성·변형 콘텐츠' 표시 (실사풍이면 필수)
