@@ -15,7 +15,7 @@ def code(s):
 
 
 md("""
-# 🐱 코믹 고양이 쇼츠 자동 제작 (무료)
+# 🐾 동물 직업 체험 쇼츠 자동 제작 (무료)
 대본(Gemini 무료) → 영상(Wan 2.2, 오픈소스·상업적 이용 가능) → 음악 합치기·자막 → 유튜브 **비공개** 업로드
 
 **매번 실행 전 확인 (오른쪽 ⚙️ Settings 또는 하단 메뉴)**
@@ -35,17 +35,21 @@ QUALITY = "fast"      # "fast" = 480x832(빠름), "hd" = 704x1280(아주 느림)
 UPLOAD = True         # False면 업로드하지 않고 Output 탭에만 저장
 MOCK = False          # True면 GPU 없이 가짜 영상으로 흐름만 시험
 
-CHARACTERS = [
-    {"name": "뭉치", "look": "a chubby round grey British Shorthair cat with big copper eyes, wearing a tiny "
-     "yellow knitted raincoat, standing upright on two legs like a person",
-     "personality": "자기가 트로트 가수라고 믿는 허세 고양이. 노래를 너무 진지하게 부름."},
-    {"name": "콩이", "look": "a small fluffy calico kitten wearing a white crocheted chef hat and a mint "
-     "knitted apron, standing upright on two legs like a person",
-     "personality": "무표정한 현실주의자. 뭉치가 오버할 때 조용히 반응하는 게 웃음 포인트."},
+# 채널 주제: 동물 직업 체험. 매 편마다 동물 1마리 + 직업 1개를 무작위로 골라 만듭니다.
+# 목록에 마음대로 추가·삭제하세요. (영어로 쓰면 영상 품질이 더 좋습니다)
+ANIMALS = [
+    "a chubby orange tabby cat", "a fluffy grey British Shorthair cat", "a tiny calico kitten",
+    "a golden retriever puppy", "a corgi", "a shiba inu", "a pug",
+    "a baby penguin", "a red panda", "a capybara", "a hamster", "a baby otter", "a sloth",
+    "a raccoon", "a baby goat", "a hedgehog", "a fluffy white rabbit",
 ]
-SETTINGS = ["a cozy warm-lit modern kitchen at night", "a tiny laundromat at midnight",
-            "a convenience store at 2am", "a karaoke room with neon lights", "a rainy bus stop",
-            "a living room during a family dinner", "a small hair salon"]
+JOBS = [
+    "barista in a cozy cafe", "sushi chef", "hair stylist in a salon", "convenience store clerk",
+    "delivery driver", "dentist", "airline pilot in a cockpit", "flight attendant",
+    "fitness trainer at a gym", "bank teller", "pizza chef", "librarian", "car mechanic",
+    "news anchor in a TV studio", "firefighter", "street food vendor", "nail artist",
+    "piano teacher", "security guard", "elevator operator in a fancy hotel",
+]
 LANGUAGE = "ko"       # 제목·자막 언어
 """)
 
@@ -113,28 +117,31 @@ from pathlib import Path
 OUT = Path("/kaggle/working/out")
 OUT.mkdir(parents=True, exist_ok=True)
 
-PROMPT = """You write viral comedy YouTube Shorts starring the SAME recurring cat characters.
-Photorealistic video of cats standing upright like people in cute knitted outfits.
-The video has NO dialogue audio - only background music - so every joke must be VISUAL
-(exaggerated expressions, slapstick, deadpan reactions, an unexpected twist at the end).
+PROMPT = """You write viral comedy YouTube Shorts for a channel called "Animal Job Experience":
+in every episode an animal tries to do a human job and fails in a cute, funny way.
+Photorealistic video. The animal stands upright like a person and wears a tiny, well-fitted
+work uniform for the job. The video has NO dialogue audio - only background music - so every
+joke must be VISUAL: the animal's natural instincts clash with the job (a cat knocks things off
+the counter, a dog gets distracted by a ball, a sloth is far too slow, a hamster stuffs its cheeks),
+exaggerated expressions, deadpan reactions, and an unexpected twist in the last scene.
 
-Characters (copy these descriptions word for word into every scene prompt):
-{chars}
-
-Setting: {setting}
+Today's episode: {animal} working as a {job}.
 Do not repeat these past episodes: {past}
 
 Write ONE episode with exactly {n} scenes of about 4 seconds each.
-Each "prompt" is for an open-source text-to-video model: one continuous shot, 60-90 words,
-describe subject, action, facial expression, camera (e.g. medium shot, slow push-in), lighting,
-"photorealistic, cinematic, shallow depth of field". Simple actions only (one main action per scene).
-Last scene = punchline. No text, logos, brands or celebrities.
+First write a fixed "character" description (60 words max): species, fur colour, eyes, the exact
+uniform. Then each scene "prompt" MUST start with that character description word for word,
+then describe ONE continuous shot (60-90 words total): the single main action, facial expression,
+camera (e.g. medium shot, slow push-in), setting, lighting, and end with
+"photorealistic, cinematic, shallow depth of field, 4k". Keep actions simple and physical.
+No text, logos, brands, real people or celebrities. Other characters (customers etc.) are animals too.
 
 Return JSON:
-{{"title": "catchy title in {lang}, max 50 chars",
+{{"character": "...",
+  "title": "catchy title in {lang}, max 45 chars, 1 emoji ok",
   "subtitle": "same title in English",
-  "description": "2 lines in {lang} then hashtags incl. #shorts #cat",
-  "tags": ["8-12 tags"],
+  "description": "2 lines in {lang} then hashtags incl. #shorts #animals #funnyanimals",
+  "tags": ["8-12 tags in {lang} and English"],
   "scenes": [{{"prompt": "...", "caption": "funny on-screen caption in {lang}, max 16 chars"}}]}}"""
 
 def past_titles():
@@ -142,14 +149,13 @@ def past_titles():
 
 def write_script():
     if MOCK:
-        return {"title": "[테스트] 뭉치의 새벽 콘서트", "subtitle": "Test", "description": "test\n#shorts",
+        return {"title": "[테스트] 고양이 바리스타 첫 출근", "subtitle": "Test", "description": "test\n#shorts",
                 "tags": ["test"], "scenes": [{"prompt": "test", "caption": f"장면 {i+1}"} for i in range(SCENES)]}
     from google import genai
     from google.genai import types
     client = genai.Client(api_key=GEMINI_API_KEY)
-    chars = "\n".join(f"- {c['name']}: {c['look']}. Personality: {c['personality']}" for c in CHARACTERS)
-    text = PROMPT.format(chars=chars, setting=random.choice(SETTINGS), past="; ".join(past_titles()) or "none",
-                         n=SCENES, lang=LANGUAGE)
+    text = PROMPT.format(animal=random.choice(ANIMALS), job=random.choice(JOBS),
+                         past="; ".join(past_titles()) or "none", n=SCENES, lang=LANGUAGE)
     last = None
     for model in ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash"]:
         try:
